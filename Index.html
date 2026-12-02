@@ -1,0 +1,332 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Lector QR</title>
+
+<script src="https://unpkg.com/html5-qrcode"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 15px;
+  font-family: Arial, sans-serif;
+  background: #edf2f7;
+  color: #1e293b;
+}
+
+.contenedor {
+  max-width: 500px;
+  margin: 15px auto;
+  padding: 20px;
+  background: white;
+  border-radius: 18px;
+  box-shadow: 0 5px 20px #0002;
+  text-align: center;
+}
+
+h2 {
+  color: #174ea6;
+  margin-bottom: 5px;
+}
+
+.subtitulo {
+  color: #64748b;
+  font-size: 14px;
+}
+
+#reader {
+  width: 100%;
+  margin: 20px auto;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+button {
+  width: 100%;
+  border: none;
+  padding: 15px;
+  margin: 7px 0;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: bold;
+  color: white;
+  cursor: pointer;
+}
+
+.iniciar {
+  background: #1769d2;
+}
+
+.detener {
+  background: #dc3545;
+}
+
+.limpiar {
+  background: #64748b;
+}
+
+#estado {
+  padding: 12px;
+  margin: 12px 0;
+  border-radius: 9px;
+  background: #e2e8f0;
+  font-size: 14px;
+}
+
+#resultado {
+  padding: 15px;
+  margin-top: 15px;
+  background: #ecfdf5;
+  border: 1px solid #86efac;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+  display: none;
+}
+
+#contador {
+  font-size: 22px;
+  font-weight: bold;
+  color: #1769d2;
+}
+
+#respuestaQR {
+  font-size: 15px;
+  font-weight: bold;
+}
+
+iframe {
+  display: none;
+}
+</style>
+</head>
+
+<body>
+
+<div class="contenedor">
+
+  <h2>📷 LECTOR DE CÓDIGOS QR</h2>
+
+  <p class="subtitulo">
+    Escaneo automático en tiempo real
+  </p>
+
+  <div id="estado">
+    Cámara desactivada
+  </div>
+
+  <div id="reader"></div>
+
+  <button class="iniciar" onclick="iniciarEscaneo()">
+    ▶ INICIAR ESCANEO
+  </button>
+
+  <button class="detener" onclick="detenerEscaneo()">
+    ■ DETENER CÁMARA
+  </button>
+
+  <div id="resultado">
+    <h3>✅ QR DETECTADO</h3>
+    <p id="respuestaQR"></p>
+    <p>Registro enviado a Google Sheets.</p>
+  </div>
+
+  <p>LECTURAS REGISTRADAS</p>
+  <div id="contador">0</div>
+
+  <button class="limpiar" onclick="limpiarSesion()">
+    LIMPIAR SESIÓN
+  </button>
+
+  <iframe name="envioQR" id="envioQR"></iframe>
+
+  <form
+    id="formulario"
+    method="POST"
+    target="envioQR"
+  >
+    <input type="hidden" name="qr" id="datoQR">
+  </form>
+
+</div>
+
+<script>
+
+// CONFIGURACIÓN
+const URL_APPS_SCRIPT =
+  'COLOCA_AQUI_LA_URL_WEB_DE_APPS_SCRIPT';
+
+// VARIABLES
+let lector = null;
+let camaraActiva = false;
+let procesando = false;
+let totalLecturas = 0;
+
+// Evita registrar el mismo código
+// más de una vez durante la sesión.
+const codigosRegistrados = new Set();
+
+// INICIAR CÁMARA
+async function iniciarEscaneo() {
+
+  if (camaraActiva) return;
+
+  cambiarEstado('Solicitando permiso de cámara...');
+
+  try {
+
+    if (!lector) {
+      lector = new Html5Qrcode("reader");
+    }
+
+    await lector.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: function(ancho, alto) {
+          const lado = Math.floor(
+            Math.min(ancho, alto) * 0.70
+          );
+
+          return {
+            width: lado,
+            height: lado
+          };
+        },
+        aspectRatio: 1
+      },
+      codigoDetectado,
+      function() {
+        // Ignorar errores de lectura de cada fotograma.
+      }
+    );
+
+    camaraActiva = true;
+    cambiarEstado('🟢 Cámara activa. Escaneando...');
+
+  } catch (error) {
+
+    cambiarEstado(
+      'Error al abrir cámara: ' + error
+    );
+
+  }
+}
+
+// DETECTAR QR
+function codigoDetectado(texto) {
+
+  if (procesando) return;
+
+  if (codigosRegistrados.has(texto)) return;
+
+  procesando = true;
+
+  codigosRegistrados.add(texto);
+
+  totalLecturas++;
+
+  document.getElementById('contador').innerText =
+    totalLecturas;
+
+  document.getElementById('respuestaQR').innerText =
+    texto;
+
+  document.getElementById('resultado').style.display =
+    'block';
+
+  cambiarEstado('📤 Enviando registro...');
+
+  enviarAGoogleSheets(texto);
+
+}
+
+// ENVIAR A GOOGLE SHEETS
+function enviarAGoogleSheets(texto) {
+
+  try {
+
+    document.getElementById('datoQR').value = texto;
+
+    const formulario =
+      document.getElementById('formulario');
+
+    formulario.action = URL_APPS_SCRIPT;
+
+    formulario.submit();
+
+    cambiarEstado(
+      '✅ Código enviado. Continúa escaneando.'
+    );
+
+  } catch (error) {
+
+    codigosRegistrados.delete(texto);
+
+    cambiarEstado(
+      'Error al enviar: ' + error.message
+    );
+
+  }
+
+  // Pequeña pausa para evitar detecciones
+  // repetidas del mismo fotograma.
+  setTimeout(() => {
+    procesando = false;
+  }, 1200);
+
+}
+
+// DETENER CÁMARA
+async function detenerEscaneo() {
+
+  if (!lector || !camaraActiva) return;
+
+  try {
+
+    await lector.stop();
+
+    camaraActiva = false;
+
+    cambiarEstado('Cámara detenida');
+
+  } catch (error) {
+
+    cambiarEstado('No se pudo detener la cámara');
+
+  }
+
+}
+
+// LIMPIAR REGISTROS DE LA SESIÓN
+function limpiarSesion() {
+
+  codigosRegistrados.clear();
+
+  totalLecturas = 0;
+
+  document.getElementById('contador').innerText = 0;
+
+  document.getElementById('resultado').style.display =
+    'none';
+
+  cambiarEstado('Sesión reiniciada');
+
+}
+
+// MOSTRAR ESTADO
+function cambiarEstado(texto) {
+
+  document.getElementById('estado').innerText =
+    texto;
+
+}
+
+</script>
