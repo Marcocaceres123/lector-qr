@@ -1,15 +1,19 @@
-
 <!DOCTYPE html>
 <html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 
-<title>Lector QR</title>
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+
+<title>Escáner QR en tiempo real</title>
 
 <script src="https://unpkg.com/html5-qrcode"></script>
 
 <style>
+
 * {
   box-sizing: border-box;
 }
@@ -17,14 +21,13 @@
 body {
   margin: 0;
   padding: 15px;
-  font-family: Arial, sans-serif;
   background: #edf2f7;
-  color: #1e293b;
+  font-family: Arial, sans-serif;
 }
 
 .contenedor {
   max-width: 500px;
-  margin: 15px auto;
+  margin: 10px auto;
   padding: 20px;
   background: white;
   border-radius: 18px;
@@ -34,31 +37,32 @@ body {
 
 h2 {
   color: #174ea6;
-  margin-bottom: 5px;
 }
 
-.subtitulo {
-  color: #64748b;
+#estado {
+  padding: 13px;
+  margin: 15px 0;
+  background: #e2e8f0;
+  border-radius: 10px;
   font-size: 14px;
 }
 
 #reader {
   width: 100%;
-  margin: 20px auto;
+  margin: 15px auto;
   overflow: hidden;
   border-radius: 12px;
 }
 
 button {
   width: 100%;
-  border: none;
   padding: 15px;
   margin: 7px 0;
+  border: none;
   border-radius: 10px;
+  color: white;
   font-size: 16px;
   font-weight: bold;
-  color: white;
-  cursor: pointer;
 }
 
 .iniciar {
@@ -69,54 +73,33 @@ button {
   background: #dc3545;
 }
 
-.limpiar {
-  background: #64748b;
-}
-
-#estado {
-  padding: 12px;
-  margin: 12px 0;
-  border-radius: 9px;
-  background: #e2e8f0;
-  font-size: 14px;
-}
-
 #resultado {
+  display: none;
   padding: 15px;
   margin-top: 15px;
   background: #ecfdf5;
   border: 1px solid #86efac;
   border-radius: 10px;
   overflow-wrap: anywhere;
-  display: none;
 }
 
 #contador {
-  font-size: 22px;
+  font-size: 25px;
   font-weight: bold;
   color: #1769d2;
 }
 
-#respuestaQR {
-  font-size: 15px;
-  font-weight: bold;
-}
-
-iframe {
-  display: none;
-}
 </style>
+
 </head>
 
 <body>
 
 <div class="contenedor">
 
-  <h2>📷 LECTOR DE CÓDIGOS QR</h2>
+  <h2>📷 LECTOR QR</h2>
 
-  <p class="subtitulo">
-    Escaneo automático en tiempo real
-  </p>
+  <p>Escaneo automático en tiempo real</p>
 
   <div id="estado">
     Cámara desactivada
@@ -124,73 +107,85 @@ iframe {
 
   <div id="reader"></div>
 
-  <button class="iniciar" onclick="iniciarEscaneo()">
+  <button class="iniciar" onclick="iniciar()">
     ▶ INICIAR ESCANEO
   </button>
 
-  <button class="detener" onclick="detenerEscaneo()">
+  <button class="detener" onclick="detener()">
     ■ DETENER CÁMARA
   </button>
 
   <div id="resultado">
+
     <h3>✅ QR DETECTADO</h3>
-    <p id="respuestaQR"></p>
-    <p>Registro enviado a Google Sheets.</p>
+
+    <p id="codigo"></p>
+
+    <p id="estadoEnvio">
+      Enviando registro...
+    </p>
+
   </div>
 
-  <p>LECTURAS REGISTRADAS</p>
+  <p>LECTURAS DE ESTA SESIÓN</p>
+
   <div id="contador">0</div>
 
-  <button class="limpiar" onclick="limpiarSesion()">
-    LIMPIAR SESIÓN
-  </button>
+  <form id="formulario"
+        method="POST"
+        target="respuestaServidor">
 
-  <iframe name="envioQR" id="envioQR"></iframe>
+    <input type="hidden"
+           name="qr"
+           id="datoQR">
 
-  <form
-    id="formulario"
-    method="POST"
-    target="envioQR"
-  >
-    <input type="hidden" name="qr" id="datoQR">
   </form>
+
+  <iframe
+    name="respuestaServidor"
+    id="respuestaServidor"
+    style="display:none">
+  </iframe>
 
 </div>
 
 <script>
 
-// CONFIGURACIÓN
+// DIRECCIÓN DE GOOGLE APPS SCRIPT
 const URL_APPS_SCRIPT =
-  'COLOCA_AQUI_LA_URL_WEB_DE_APPS_SCRIPT';
+  'COLOCA_AQUI_URL_DE_APPS_SCRIPT';
 
-// VARIABLES
 let lector = null;
 let camaraActiva = false;
 let procesando = false;
-let totalLecturas = 0;
 
-// Evita registrar el mismo código
-// más de una vez durante la sesión.
-const codigosRegistrados = new Set();
+let total = 0;
+
+const registrados = new Set();
+
 
 // INICIAR CÁMARA
-async function iniciarEscaneo() {
+async function iniciar() {
 
   if (camaraActiva) return;
 
-  cambiarEstado('Solicitando permiso de cámara...');
+  cambiarEstado('Solicitando acceso a la cámara...');
 
   try {
 
     if (!lector) {
-      lector = new Html5Qrcode("reader");
+      lector = new Html5Qrcode('reader');
     }
 
     await lector.start(
-      { facingMode: "environment" },
+
+      { facingMode: 'environment' },
+
       {
         fps: 10,
+
         qrbox: function(ancho, alto) {
+
           const lado = Math.floor(
             Math.min(ancho, alto) * 0.70
           );
@@ -199,93 +194,93 @@ async function iniciarEscaneo() {
             width: lado,
             height: lado
           };
+
         },
+
         aspectRatio: 1
+
       },
-      codigoDetectado,
-      function() {
-        // Ignorar errores de lectura de cada fotograma.
-      }
+
+      detectarQR,
+
+      function() {}
+
     );
 
     camaraActiva = true;
+
     cambiarEstado('🟢 Cámara activa. Escaneando...');
 
   } catch (error) {
 
     cambiarEstado(
-      'Error al abrir cámara: ' + error
+      'Error de cámara: ' + error
     );
 
   }
+
 }
 
-// DETECTAR QR
-function codigoDetectado(texto) {
+
+// DETECTAR CÓDIGO QR
+function detectarQR(texto) {
 
   if (procesando) return;
 
-  if (codigosRegistrados.has(texto)) return;
+  if (registrados.has(texto)) return;
 
   procesando = true;
 
-  codigosRegistrados.add(texto);
+  registrados.add(texto);
 
-  totalLecturas++;
+  total++;
 
   document.getElementById('contador').innerText =
-    totalLecturas;
+    total;
 
-  document.getElementById('respuestaQR').innerText =
+  document.getElementById('codigo').innerText =
     texto;
 
   document.getElementById('resultado').style.display =
     'block';
 
-  cambiarEstado('📤 Enviando registro...');
+  document.getElementById('estadoEnvio').innerText =
+    'Enviando a Google Sheets...';
 
-  enviarAGoogleSheets(texto);
+  enviarQR(texto);
 
 }
 
-// ENVIAR A GOOGLE SHEETS
-function enviarAGoogleSheets(texto) {
 
-  try {
+// ENVIAR INFORMACIÓN
+function enviarQR(texto) {
 
-    document.getElementById('datoQR').value = texto;
+  const formulario =
+    document.getElementById('formulario');
 
-    const formulario =
-      document.getElementById('formulario');
+  document.getElementById('datoQR').value =
+    texto;
 
-    formulario.action = URL_APPS_SCRIPT;
+  formulario.action = URL_APPS_SCRIPT;
 
-    formulario.submit();
+  formulario.submit();
 
-    cambiarEstado(
-      '✅ Código enviado. Continúa escaneando.'
-    );
+  document.getElementById('estadoEnvio').innerText =
+    'Registro enviado. Verifica Google Sheets.';
 
-  } catch (error) {
+  cambiarEstado('🟢 Continúa escaneando...');
 
-    codigosRegistrados.delete(texto);
+  setTimeout(function() {
 
-    cambiarEstado(
-      'Error al enviar: ' + error.message
-    );
-
-  }
-
-  // Pequeña pausa para evitar detecciones
-  // repetidas del mismo fotograma.
-  setTimeout(() => {
     procesando = false;
+
   }, 1200);
 
 }
 
+
 // DETENER CÁMARA
-async function detenerEscaneo() {
+async function detener() {
 
   if (!lector || !camaraActiva) return;
 
@@ -299,27 +294,12 @@ async function detenerEscaneo() {
 
   } catch (error) {
 
-    cambiarEstado('No se pudo detener la cámara');
+    cambiarEstado('Error al detener cámara');
 
   }
 
 }
 
-// LIMPIAR REGISTROS DE LA SESIÓN
-function limpiarSesion() {
-
-  codigosRegistrados.clear();
-
-  totalLecturas = 0;
-
-  document.getElementById('contador').innerText = 0;
-
-  document.getElementById('resultado').style.display =
-    'none';
-
-  cambiarEstado('Sesión reiniciada');
-
-}
 
 // MOSTRAR ESTADO
 function cambiarEstado(texto) {
@@ -330,3 +310,7 @@ function cambiarEstado(texto) {
 }
 
 </script>
+
+</body>
+
+</html>
